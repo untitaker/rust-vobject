@@ -125,3 +125,36 @@ fn vcard_builders_accept_parameter_lists() {
         .unwrap();
     assert_eq!(card.tel()[0].params(), &params);
 }
+
+#[test]
+fn parameter_lists_encode_each_value() {
+    let cases = [
+        (
+            vec!["^n", "Ops: \"Team\"", "\n"],
+            "^^n,\"Ops: ^'Team^'\",^n",
+        ),
+        (
+            vec!["one,two", "three;four", "five:six"],
+            "\"one,two\",\"three;four\",\"five:six\"",
+        ),
+        (vec!["\"", "^", "é\n東京"], "^',^^,é^n東京"),
+        (vec!["^x", "tail^"], "^^x,tail^^"),
+    ];
+
+    for (values, encoded) in cases {
+        let mut prop = Property::new("X-P", "v");
+        prop.params = parameters!("X-L" => values);
+        let expected = prop.params.clone();
+        let mut component = Component::new("X");
+        component.push(prop);
+
+        let serialized = write_component(&component);
+        assert_eq!(
+            serialized,
+            format!("BEGIN:X\r\nX-P;X-L={encoded}:v\r\nEND:X\r\n"),
+        );
+        let reparsed = parse_component(&serialized).unwrap();
+        assert_eq!(reparsed.get_only("X-P").unwrap().params, expected);
+        assert_eq!(write_component(&reparsed), serialized);
+    }
+}
