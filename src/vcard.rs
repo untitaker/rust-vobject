@@ -330,10 +330,10 @@ mod test {
             .with_fullname("Erika Mustermann".into())
             .with_org(vec!["Wikipedia".into()])
             .with_title("Oberleutnant".into())
-            .with_tel(parameters!("TYPE" => "WORK"), "(0221) 9999123".into())
-            .with_tel(parameters!("TYPE" => "HOME"), "(0221) 1234567".into())
+            .with_tel(parameters!("TYPE" => ["WORK"]), "(0221) 9999123".into())
+            .with_tel(parameters!("TYPE" => ["HOME"]), "(0221) 1234567".into())
             .with_adr(
-                parameters!("TYPE" => "HOME"),
+                parameters!("TYPE" => ["HOME"]),
                 None,
                 None,
                 Some("Heidestrasse 17".into()),

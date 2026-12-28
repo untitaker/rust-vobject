@@ -233,15 +233,23 @@ impl<'s> Parser<'s> {
             self.consume_char();
             Ok(rv)
         } else {
-            Ok(self.consume_while(|x| qsafe(x) && x != ';' && x != ':'))
+            Ok(self.consume_while(|x| qsafe(x) && x != ';' && x != ':' && x != ','))
         }
     }
 
-    fn consume_param(&mut self) -> ParseResult<(String, String)> {
+    fn consume_param_values(&mut self) -> ParseResult<Vec<String>> {
+        let mut values = vec![self.consume_param_value()?];
+        while self.consume_only_char(',') {
+            values.push(self.consume_param_value()?);
+        }
+        Ok(values)
+    }
+
+    fn consume_param(&mut self) -> ParseResult<(String, Vec<String>)> {
         let name = self.consume_param_name()?;
         let start_pos = self.pos;
         let value = if self.consume_only_char('=') {
-            match self.consume_param_value() {
+            match self.consume_param_values() {
                 Ok(x) => x,
                 Err(e) => {
                     self.pos = start_pos;
@@ -249,7 +257,7 @@ impl<'s> Parser<'s> {
                 }
             }
         } else {
-            String::new()
+            vec![String::new()]
         };
 
         Ok((name, value))
@@ -401,5 +409,18 @@ mod tests {
             },
             r => panic!("unexpected error: {:?}", r),
         }
+    }
+
+    #[test]
+    fn parameter_list_with_unterminated_quote_returns_error() {
+        use super::ParseErrorReason;
+
+        let mut parser = Parser::new("X-L=one,\"two");
+        let err = parser.consume_param().unwrap_err();
+        let ParseErrorReason::UnexpectedEol(expected) = err else {
+            panic!("unexpected error: {err:?}");
+        };
+        assert_eq!(expected, '"');
+        assert_eq!(&parser.input[parser.pos..], "=one,\"two");
     }
 }
