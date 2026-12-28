@@ -158,7 +158,7 @@ pub fn fold_line(line: &str) -> String {
 
         bytes_remaining -= next_pos - pos;
         pos = next_pos;
-        next_pos += limit;
+        next_pos += limit - 1;
     }
 
     ret.push_str(&line[len - bytes_remaining..]);
@@ -174,7 +174,7 @@ mod tests {
         let line = "This should be multiple lines and fold on char boundaries. 毎害止\
                    加食下組多地将写館来局必第。東証細再記得玲祉込吉宣会法授";
         let expected = "This should be multiple lines and fold on char boundaries. 毎害止\
-                       加食\r\n 下組多地将写館来局必第。東証細再記得玲祉込吉宣会法\r\n 授";
+                       加食\r\n 下組多地将写館来局必第。東証細再記得玲祉込吉宣会\r\n 法授";
         assert_eq!(expected, fold_line(line));
         assert_eq!("ab", fold_line("ab"));
     }
