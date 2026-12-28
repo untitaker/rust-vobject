@@ -106,21 +106,24 @@ pub fn write_component(c: &Component) -> String {
         buf.push_str(&c.name);
         buf.push_str("\r\n");
 
+        let mut prop_line = String::new();
         for (prop_name, props) in &c.props {
             for prop in props.iter() {
+                prop_line.clear();
                 if let Some(ref x) = prop.prop_group {
-                    buf.push_str(x);
-                    buf.push('.');
+                    prop_line.push_str(x);
+                    prop_line.push('.');
                 };
-                buf.push_str(prop_name);
+                prop_line.push_str(prop_name);
                 for (param_key, param_value) in &prop.params {
-                    buf.push(';');
-                    buf.push_str(param_key);
-                    buf.push('=');
-                    buf.push_str(param_value);
+                    prop_line.push(';');
+                    prop_line.push_str(param_key);
+                    prop_line.push('=');
+                    prop_line.push_str(param_value);
                 }
-                buf.push(':');
-                buf.push_str(&fold_line(&prop.raw_value));
+                prop_line.push(':');
+                prop_line.push_str(&prop.raw_value);
+                buf.push_str(&fold_line(&prop_line));
                 buf.push_str("\r\n");
             }
         }
@@ -158,7 +161,7 @@ pub fn fold_line(line: &str) -> String {
 
         bytes_remaining -= next_pos - pos;
         pos = next_pos;
-        next_pos += limit;
+        next_pos += limit - 1;
     }
 
     ret.push_str(&line[len - bytes_remaining..]);
@@ -174,7 +177,7 @@ mod tests {
         let line = "This should be multiple lines and fold on char boundaries. 毎害止\
                    加食下組多地将写館来局必第。東証細再記得玲祉込吉宣会法授";
         let expected = "This should be multiple lines and fold on char boundaries. 毎害止\
-                       加食\r\n 下組多地将写館来局必第。東証細再記得玲祉込吉宣会法\r\n 授";
+                       加食\r\n 下組多地将写館来局必第。東証細再記得玲祉込吉宣会\r\n 法授";
         assert_eq!(expected, fold_line(line));
         assert_eq!("ab", fold_line("ab"));
     }

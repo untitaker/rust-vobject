@@ -12,6 +12,7 @@ documentation = "http://rust-vobject.unterwaditzer.net/"
 repository = "https://github.com/untitaker/rust-vobject"
 readme = "README.md"
 keywords = ["vobject", "icalendar", "calendar", "contacts"]
+rust-version = "1.70"
 
 [dependencies]
 chrono      = { version = "0.4", optional = true }
