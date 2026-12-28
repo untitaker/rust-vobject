@@ -225,7 +225,7 @@ impl<'s> Parser<'s> {
     }
 
     fn consume_param_value(&mut self) -> ParseResult<String> {
-        let qsafe = |x| x != '"' && x != '\r' && x != '\n' && x != '\u{7F}' && x > '\u{1F}';
+        let qsafe = |x| x != '"' && x != '\u{7F}' && x > '\u{1F}';
 
         if self.consume_only_char('"') {
             let rv = self.consume_while(qsafe);
