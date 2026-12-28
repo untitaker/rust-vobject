@@ -7,8 +7,7 @@ macro_rules! parameters(
     { $($key:expr => $value:expr),* } => {
         #[allow(unused_mut)]
         {
-            let mut m : ::std::collections::BTreeMap<String, String> =
-                ::std::collections::BTreeMap::new();
+            let mut m = $crate::param::Parameters::new();
             $( m.insert($key.into(), $value.into()); )*
             m
         }

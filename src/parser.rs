@@ -1,8 +1,7 @@
-use std::collections::BTreeMap;
-
 use thiserror::Error;
 
 use crate::component::Component;
+use crate::param::Parameters;
 use crate::property::Property;
 
 #[derive(Debug, Clone, Error)]
@@ -256,8 +255,8 @@ impl<'s> Parser<'s> {
         Ok((name, value))
     }
 
-    fn consume_params(&mut self) -> BTreeMap<String, String> {
-        let mut rv: BTreeMap<String, String> = BTreeMap::new();
+    fn consume_params(&mut self) -> Parameters {
+        let mut rv = Parameters::new();
         while self.consume_only_char(';') {
             match self.consume_param() {
                 Ok((name, value)) => {
