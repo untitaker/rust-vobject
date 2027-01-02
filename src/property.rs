@@ -39,24 +39,112 @@ impl Property {
 
 /// Escape text for a VObject property value.
 pub fn escape_chars(s: &str) -> String {
-    // Order matters! Lifted from icalendar.parser
-    // https://github.com/collective/icalendar/
-    s.replace("\\N", "\n")
-        .replace("\\", "\\\\")
-        .replace(";", "\\;")
-        .replace(",", "\\,")
-        .replace("\r\n", "\\n")
-        .replace("\n", "\\n")
+    let mut escaped = String::new();
+    let mut pos = 0;
+
+    while let Some((mut offset, byte)) = s[pos..]
+        .bytes()
+        .enumerate()
+        .find(|(_, b)| b"\\;,\r\n".contains(b))
+    {
+        escaped.push_str(&s[pos..][..offset]);
+        match byte {
+            b'\\' => escaped.push_str("\\\\"),
+            b';' => escaped.push_str("\\;"),
+            b',' => escaped.push_str("\\,"),
+            b'\r' => {
+                if let Some(b'\n') = s.as_bytes().get(pos + offset + 1).copied() {
+                    escaped.push_str("\\n");
+                    offset += 1;
+                } else {
+                    escaped.push_str("\\n");
+                }
+            }
+            b'\n' => escaped.push_str("\\n"),
+            _ => unreachable!("not expected by the `find` call above"),
+        }
+
+        pos += offset + 1;
+    }
+    escaped.push_str(&s[pos..]);
+
+    escaped
 }
 
 /// Unescape text from a VObject property value.
 pub fn unescape_chars(s: &str) -> String {
-    // Order matters! Lifted from icalendar.parser
-    // https://github.com/collective/icalendar/
-    s.replace("\\N", "\\n")
-        .replace("\r\n", "\n")
-        .replace("\\n", "\n")
-        .replace("\\,", ",")
-        .replace("\\;", ";")
-        .replace("\\\\", "\\")
+    let mut unescaped = String::with_capacity(s.len());
+    let mut pos = 0;
+
+    while let Some(mut offset) = s[pos..].bytes().position(|b| b'\\' == b) {
+        unescaped.push_str(&s[pos..][..offset]);
+        match s.as_bytes().get(pos + offset + 1).copied() {
+            Some(escaped @ (b';' | b',' | b'\\')) => {
+                unescaped.push(escaped as char);
+                offset += 1;
+            }
+            Some(b'n' | b'N') => {
+                unescaped.push('\n');
+                offset += 1;
+            }
+            _ => {
+                unescaped.push('\\');
+            }
+        }
+
+        pos += offset + 1;
+    }
+    unescaped.push_str(&s[pos..]);
+
+    unescaped
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{escape_chars, unescape_chars};
+
+    #[test]
+    fn encoding_test_cases() {
+        let cases = [
+            ("", ""),
+            ("plain text", "plain text"),
+            ("literal\\N", "literal\\\\N"),
+            ("\\", r"\\"),
+            (";", r"\;"),
+            (",", r"\,"),
+            ("\r\n", r"\n"),
+            ("\rx", r"\nx"),
+            ("\r", r"\n"),
+            ("\n", r"\n"),
+            (r"\n", r"\\n"),
+            ("é;文,fin", r"é\;文\,fin"),
+        ];
+
+        for (unescaped, escaped) in cases {
+            assert_eq!(escaped, escape_chars(unescaped), "unescaped: {unescaped:?}");
+        }
+    }
+
+    #[test]
+    fn decoding_test_cases() {
+        let cases = [
+            ("", ""),
+            ("plain text", "plain text"),
+            ("literal\\\\N", "literal\\N"),
+            (r"\;", ";"),
+            (r"\,", ","),
+            (r"\\", "\\"),
+            (r"\n", "\n"),
+            (r"\N", "\n"),
+            (r"\q", r"\q"),
+            ("\\", "\\"),
+            (r"\\n", r"\n"),
+            (r"\é", r"\é"),
+            (r"é\;文\,fin", "é;文,fin"),
+        ];
+
+        for (escaped, unescaped) in cases {
+            assert_eq!(unescaped, unescape_chars(escaped), "escaped: {escaped:?}");
+        }
+    }
 }
