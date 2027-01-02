@@ -101,28 +101,32 @@ pub fn read_component(s: &str) -> VObjectResult<(Component, &str)> {
 
 /// Write a component to a String.
 pub fn write_component(c: &Component) -> String {
+    fn write_properties(buf: &mut String, prop_name: &str, props: &[Property]) {
+        for prop in props {
+            if let Some(ref x) = prop.prop_group {
+                buf.push_str(x);
+                buf.push('.');
+            };
+            buf.push_str(prop_name);
+            for (param_key, param_value) in &prop.params {
+                buf.push(';');
+                buf.push_str(param_key);
+                buf.push('=');
+                buf.push_str(param_value);
+            }
+            buf.push(':');
+            buf.push_str(&fold_line(&prop.raw_value));
+            buf.push_str("\r\n");
+        }
+    }
+
     fn inner(buf: &mut String, c: &Component) {
         buf.push_str("BEGIN:");
         buf.push_str(&c.name);
         buf.push_str("\r\n");
 
         for (prop_name, props) in &c.props {
-            for prop in props.iter() {
-                if let Some(ref x) = prop.prop_group {
-                    buf.push_str(x);
-                    buf.push('.');
-                };
-                buf.push_str(prop_name);
-                for (param_key, param_value) in &prop.params {
-                    buf.push(';');
-                    buf.push_str(param_key);
-                    buf.push('=');
-                    buf.push_str(param_value);
-                }
-                buf.push(':');
-                buf.push_str(&fold_line(&prop.raw_value));
-                buf.push_str("\r\n");
-            }
+            write_properties(buf, prop_name, props);
         }
 
         for subcomponent in &c.subcomponents {
