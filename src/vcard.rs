@@ -54,7 +54,7 @@ impl Vcard {
     make_getter_function_for_values!(lang, "LANG", Lang);
     make_getter_function_for_values!(logo, "LOGO", Logo);
     make_getter_function_for_values!(member, "MEMBER", Member);
-    make_getter_function_for_optional!(name, "N", Name);
+    make_getter_function_for_values!(name, "N", Name);
     make_getter_function_for_values!(nickname, "NICKNAME", NickName);
     make_getter_function_for_values!(note, "NOTE", Note);
     make_getter_function_for_values!(org, "ORG", Organization);
@@ -281,7 +281,7 @@ impl Name {
 
 #[cfg(test)]
 mod test {
-    use super::Vcard;
+    use super::{Name, Vcard};
 
     #[test]
     fn test_vcard_basic() {
@@ -307,11 +307,73 @@ mod test {
             ";;Heidestrasse 17;Koeln;;51147;Deutschland"
         );
         assert_eq!(item.fullname()[0].raw(), "Erika Mustermann");
-        assert_eq!(item.name().unwrap().plain(), "Mustermann;Erika");
-        assert_eq!(item.name().unwrap().surname().unwrap(), "Mustermann");
-        assert_eq!(item.name().unwrap().given_name().unwrap(), "Erika");
+        let names = item.name();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].plain(), "Mustermann;Erika");
+        assert_eq!(names[0].surname().unwrap(), "Mustermann");
+        assert_eq!(names[0].given_name().unwrap(), "Erika");
         assert_eq!(item.org()[0].raw(), "Wikipedia");
         assert_eq!(item.title()[0].raw(), "Oberleutnant");
+    }
+
+    #[test]
+    fn test_vcard_without_name() {
+        let item = Vcard::build(
+            "BEGIN:VCARD\r\n\
+            VERSION:3.0\r\n\
+            FN:Test person\r\n\
+            END:VCARD\r\n",
+        )
+        .unwrap();
+
+        assert!(item.name().is_empty());
+    }
+
+    #[test]
+    fn test_vcard_multiple_names() {
+        let item = Vcard::build(
+            "BEGIN:VCARD\r\n\
+            VERSION:3.0\r\n\
+            FN:Test person\r\n\
+            N:Person;Test;;;\r\n\
+            N;LANGUAGE=en:P;Test;;;\r\n\
+            END:VCARD\r\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            item.name(),
+            vec![
+                Name::from_raw("Person;Test;;;".into()),
+                Name::new("P;Test;;;".into(), parameters!("LANGUAGE" => "en")),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_vcard_builder_names() {
+        let names = [("Person", "en"), ("P", "fr")];
+
+        for count in 0..=names.len() {
+            let mut builder = Vcard::builder();
+            let mut expected = Vec::new();
+            for &(surname, language) in &names[..count] {
+                builder = builder.with_name(
+                    parameters!("LANGUAGE" => language),
+                    Some(surname.into()),
+                    Some("Test".into()),
+                    None,
+                    None,
+                    None,
+                );
+                expected.push(Name::new(
+                    format!("{surname};Test;;;"),
+                    parameters!("LANGUAGE" => language),
+                ));
+            }
+
+            assert_eq!(builder.build().unwrap().name(), expected);
+        }
     }
 
     #[test]
