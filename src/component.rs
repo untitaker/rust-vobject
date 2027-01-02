@@ -101,28 +101,56 @@ pub fn read_component(s: &str) -> VObjectResult<(Component, &str)> {
 
 /// Write a component to a String.
 pub fn write_component(c: &Component) -> String {
+    fn write_properties<'a>(
+        buf: &mut String,
+        prop_name: &str,
+        props: impl IntoIterator<Item = &'a Property>,
+    ) {
+        for prop in props {
+            if let Some(ref x) = prop.prop_group {
+                buf.push_str(x);
+                buf.push('.');
+            };
+            buf.push_str(prop_name);
+            for (param_key, param_value) in &prop.params {
+                buf.push(';');
+                buf.push_str(param_key);
+                buf.push('=');
+                buf.push_str(param_value);
+            }
+            buf.push(':');
+            buf.push_str(&fold_line(&prop.raw_value));
+            buf.push_str("\r\n");
+        }
+    }
+
     fn inner(buf: &mut String, c: &Component) {
         buf.push_str("BEGIN:");
         buf.push_str(&c.name);
         buf.push_str("\r\n");
 
-        for (prop_name, props) in &c.props {
-            for prop in props.iter() {
-                if let Some(ref x) = prop.prop_group {
-                    buf.push_str(x);
-                    buf.push('.');
-                };
-                buf.push_str(prop_name);
-                for (param_key, param_value) in &prop.params {
-                    buf.push(';');
-                    buf.push_str(param_key);
-                    buf.push('=');
-                    buf.push_str(param_value);
-                }
-                buf.push(':');
-                buf.push_str(&fold_line(&prop.raw_value));
-                buf.push_str("\r\n");
+        // RFC 6350 §3.3 requires `VERSION` immediately after `BEGIN:VCARD`.
+        // A grouped VERSION property cannot stand in for that line.
+        let version_first = c.name == "VCARD";
+        if version_first {
+            if let Some(props) = c.props.get("VERSION") {
+                write_properties(
+                    buf,
+                    "VERSION",
+                    props.iter().filter(|prop| prop.prop_group.is_none()),
+                );
             }
+        }
+
+        for (prop_name, props) in &c.props {
+            let ungrouped_version_emitted = version_first && prop_name == "VERSION";
+            write_properties(
+                buf,
+                prop_name,
+                props
+                    .iter()
+                    .filter(|prop| !ungrouped_version_emitted || prop.prop_group.is_some()),
+            );
         }
 
         for subcomponent in &c.subcomponents {
@@ -167,7 +195,107 @@ pub fn fold_line(line: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::component::fold_line;
+    use crate::component::{fold_line, parse_component, write_component, Component};
+    use crate::vcard::Vcard;
+
+    #[test]
+    fn test_write_vcard_version_first() {
+        for version in ["2.1", "3.0", "4.0"] {
+            let input = format!("BEGIN:VCARD\r\nVERSION:{version}\r\nFN:foo\r\nEND:VCARD\r\n");
+            let card = Vcard::build(&input).unwrap();
+            assert_eq!(write_component(&card), input);
+        }
+    }
+
+    #[test]
+    fn test_write_vcard_without_version_does_not_invent_one() {
+        // RFC 6350 sections 3.3 and 6.7.9 require VERSION. This deliberately
+        // invalid input checks that serialization does not invent missing data.
+        let input = "BEGIN:VCARD\r\nFN:foo\r\nEND:VCARD\r\n";
+        let card = Vcard::build(input).unwrap();
+        assert_eq!(write_component(&card), input);
+    }
+
+    #[test]
+    fn test_write_vcard_preserves_properties() {
+        let input = "BEGIN:VCARD\r\n\
+            VERSION:4.0\r\n\
+            FN:foo\r\n\
+            item.EMAIL;TYPE=work:first@example.com\r\n\
+            EMAIL:second@example.com\r\n\
+            END:VCARD\r\n";
+        let card = Vcard::build(input).unwrap();
+        let expected = "BEGIN:VCARD\r\n\
+            VERSION:4.0\r\n\
+            item.EMAIL;TYPE=work:first@example.com\r\n\
+            EMAIL:second@example.com\r\n\
+            FN:foo\r\n\
+            END:VCARD\r\n";
+        assert_eq!(write_component(&card), expected);
+    }
+
+    #[test]
+    fn test_write_vcard_with_grouped_version_preserves_data() {
+        // RFC 6350 section 3.3 requires an ungrouped VERSION:4.0 line.
+        // This grouped property cannot replace that line. Preserve its group
+        // and parameters without promoting it ahead of ordinary properties.
+        let input = "BEGIN:VCARD\r\n\
+            FN:foo\r\n\
+            item.VERSION;X-TEST=first:4.0\r\n\
+            END:VCARD\r\n";
+        let card = Vcard::build(input).unwrap();
+        assert_eq!(write_component(&card), input);
+    }
+
+    #[test]
+    fn test_write_vcard_version_precedes_grouped_version() {
+        // Even for nonconforming input with multiple VERSION properties, the
+        // grouped property must not displace the required ungrouped version.
+        let input = "BEGIN:VCARD\r\n\
+            FN:foo\r\n\
+            item.VERSION;X-TEST=first:4.0\r\n\
+            VERSION:4.0\r\n\
+            END:VCARD\r\n";
+        let card = Vcard::build(input).unwrap();
+        let expected = "BEGIN:VCARD\r\n\
+            VERSION:4.0\r\n\
+            FN:foo\r\n\
+            item.VERSION;X-TEST=first:4.0\r\n\
+            END:VCARD\r\n";
+        assert_eq!(write_component(&card), expected);
+    }
+
+    #[test]
+    fn test_write_vcard_with_duplicate_versions_preserves_data() {
+        // RFC 6350 section 6.7.9 gives VERSION cardinality 1. This deliberately
+        // invalid input checks that serialization does not discard supplied data.
+        let input = "BEGIN:VCARD\r\n\
+            VERSION:4.0\r\n\
+            VERSION:4.0\r\n\
+            FN:foo\r\n\
+            END:VCARD\r\n";
+        let card = Vcard::build(input).unwrap();
+        assert_eq!(write_component(&card), input);
+    }
+
+    #[test]
+    fn test_write_non_vcard_property_order() {
+        let component = parse_component(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:example\r\nEND:VCALENDAR\r\n",
+        )
+        .unwrap();
+        let expected = "BEGIN:VCALENDAR\r\nPRODID:example\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n";
+        assert_eq!(write_component(&component), expected);
+    }
+
+    #[test]
+    fn test_write_nested_vcard_version_first() {
+        let card = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:foo\r\nEND:VCARD\r\n";
+        let mut parent = Component::new("X-CONTAINER");
+        parent.subcomponents.push(parse_component(card).unwrap());
+        let expected = format!("BEGIN:X-CONTAINER\r\n{card}END:X-CONTAINER\r\n");
+        assert_eq!(write_component(&parent), expected);
+    }
 
     #[test]
     fn test_fold() {

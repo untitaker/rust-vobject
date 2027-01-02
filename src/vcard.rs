@@ -345,12 +345,14 @@ mod test {
             .with_email("erika@mustermann.de".into())
             .with_rev("20140301T221110Z".into())
             .with_categories(vec!["wiki".into(), "online".into()])
+            .with_version("4.0".into())
             .build()
             .unwrap();
 
         let build_string = write_component(&build);
 
         let expected = "BEGIN:VCARD\r\n\
+            VERSION:4.0\r\n\
             ADR;TYPE=HOME:;;Heidestrasse 17;Koeln;;51147;Deutschland\r\n\
             CATEGORIES:wiki,online\r\n\
             EMAIL:erika@mustermann.de\r\n\
