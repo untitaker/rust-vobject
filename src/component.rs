@@ -99,6 +99,37 @@ pub fn read_component(s: &str) -> VObjectResult<(Component, &str)> {
     Ok((rv, new_s))
 }
 
+/// Encode a parameter value using RFC 6868 escaping and required quoting.
+fn encode_rfc6868(buf: &mut String, input: &str) {
+    let needs_quotes = input.bytes().any(|b| b",;:".contains(&b));
+
+    if needs_quotes {
+        buf.push('"');
+    }
+
+    let mut pos = 0;
+    while let Some((offset, byte)) = input[pos..]
+        .bytes()
+        .enumerate()
+        .find(|(_, b)| b"^\n\"".contains(b))
+    {
+        buf.push_str(&input[pos..][..offset]);
+        match byte {
+            b'^' => buf.push_str("^^"),
+            b'\n' => buf.push_str("^n"),
+            b'"' => buf.push_str("^'"),
+            _ => unreachable!("not expected by the `find` call above"),
+        }
+
+        pos += offset + 1;
+    }
+    buf.push_str(&input[pos..]);
+
+    if needs_quotes {
+        buf.push('"');
+    }
+}
+
 /// Write a component to a String.
 pub fn write_component(c: &Component) -> String {
     fn inner(buf: &mut String, c: &Component) {
@@ -113,11 +144,16 @@ pub fn write_component(c: &Component) -> String {
                     buf.push('.');
                 };
                 buf.push_str(prop_name);
-                for (param_key, param_value) in &prop.params {
+                for (param_key, param_values) in &prop.params {
                     buf.push(';');
                     buf.push_str(param_key);
                     buf.push('=');
-                    buf.push_str(param_value);
+                    for (index, param_value) in param_values.iter().enumerate() {
+                        if index != 0 {
+                            buf.push(',');
+                        }
+                        encode_rfc6868(buf, param_value);
+                    }
                 }
                 buf.push(':');
                 buf.push_str(&fold_line(&prop.raw_value));
@@ -177,5 +213,36 @@ mod tests {
                        加食\r\n 下組多地将写館来局必第。東証細再記得玲祉込吉宣会法\r\n 授";
         assert_eq!(expected, fold_line(line));
         assert_eq!("ab", fold_line("ab"));
+    }
+
+    #[test]
+    fn test_rfc6868_encoding() {
+        let cases = [
+            ("", ""),
+            ("plain", "plain"),
+            ("Ops Team", "Ops Team"),
+            ("\t", "\t"),
+            ("Ops: Team", "\"Ops: Team\""),
+            ("Ops; Team", "\"Ops; Team\""),
+            ("Ops, Team", "\"Ops, Team\""),
+            ("^", "^^"),
+            ("\n", "^n"),
+            ("\"", "^'"),
+            ("^^", "^^^^"),
+            ("^n", "^^n"),
+            ("^'", "^^'"),
+            ("^x", "^^x"),
+            ("tail^", "tail^^"),
+            ("x\n\"^y", "x^n^'^^y"),
+            ("é\n東京", "é^n東京"),
+            (r"ops\team", r"ops\team"),
+            ("Ops: \"Team\", West", "\"Ops: ^'Team^', West\""),
+        ];
+
+        for (decoded, serialized) in cases {
+            let mut actual = String::new();
+            super::encode_rfc6868(&mut actual, decoded);
+            assert_eq!(serialized, actual, "encoding {decoded:?}");
+        }
     }
 }

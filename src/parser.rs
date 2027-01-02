@@ -1,8 +1,7 @@
-use std::collections::BTreeMap;
-
 use thiserror::Error;
 
 use crate::component::Component;
+use crate::param::Parameters;
 use crate::property::Property;
 
 #[derive(Debug, Clone, Error)]
@@ -225,24 +224,73 @@ impl<'s> Parser<'s> {
             .map_err(|_| ParseErrorReason::NoParameterName)
     }
 
-    fn consume_param_value(&mut self) -> ParseResult<String> {
-        let qsafe = |x| x != '"' && x != '\r' && x != '\n' && x != '\u{7F}' && x > '\u{1F}';
+    // Decode RFC 6868 sequences.
+    fn decode_caret_escaping(input: String) -> String {
+        let Some(first) = input.find('^') else {
+            return input;
+        };
 
-        if self.consume_only_char('"') {
+        let mut bytes = input.into_bytes();
+        let mut read = first;
+        let mut write = first;
+
+        while read < bytes.len() {
+            let next = bytes[read];
+            let decoded = if next == b'^' {
+                match bytes.get(read + 1).copied() {
+                    Some(b'^') => Some(b'^'),
+                    Some(b'n') => Some(b'\n'),
+                    Some(b'\'') => Some(b'"'),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+
+            let (byte, step) = match decoded {
+                Some(replace) => (replace, 2),
+                None => (next, 1),
+            };
+
+            if read != write || decoded.is_some() {
+                bytes[write] = byte;
+            }
+            write += 1;
+            read += step;
+        }
+
+        bytes.truncate(write);
+        String::from_utf8(bytes).expect("decoding is Unicode-safe")
+    }
+
+    fn consume_param_value(&mut self) -> ParseResult<String> {
+        let qsafe = |x| x == '\t' || (x != '"' && x != '\u{7F}' && x > '\u{1F}');
+
+        let rv = if self.consume_only_char('"') {
             let rv = self.consume_while(qsafe);
             self.assert_char('"')?;
             self.consume_char();
-            Ok(rv)
+            rv
         } else {
-            Ok(self.consume_while(|x| qsafe(x) && x != ';' && x != ':'))
-        }
+            self.consume_while(|x| qsafe(x) && x != ';' && x != ':' && x != ',')
+        };
+
+        Ok(Self::decode_caret_escaping(rv))
     }
 
-    fn consume_param(&mut self) -> ParseResult<(String, String)> {
+    fn consume_param_values(&mut self) -> ParseResult<Vec<String>> {
+        let mut values = vec![self.consume_param_value()?];
+        while self.consume_only_char(',') {
+            values.push(self.consume_param_value()?);
+        }
+        Ok(values)
+    }
+
+    fn consume_param(&mut self) -> ParseResult<(String, Vec<String>)> {
         let name = self.consume_param_name()?;
         let start_pos = self.pos;
         let value = if self.consume_only_char('=') {
-            match self.consume_param_value() {
+            match self.consume_param_values() {
                 Ok(x) => x,
                 Err(e) => {
                     self.pos = start_pos;
@@ -250,18 +298,18 @@ impl<'s> Parser<'s> {
                 }
             }
         } else {
-            String::new()
+            vec![String::new()]
         };
 
         Ok((name, value))
     }
 
-    fn consume_params(&mut self) -> BTreeMap<String, String> {
-        let mut rv: BTreeMap<String, String> = BTreeMap::new();
+    fn consume_params(&mut self) -> Parameters {
+        let mut rv = Parameters::new();
         while self.consume_only_char(';') {
             match self.consume_param() {
                 Ok((name, value)) => {
-                    rv.insert(name.to_owned(), value.to_owned());
+                    rv.insert(name, value);
                 }
                 Err(_) => break,
             }
@@ -402,5 +450,92 @@ mod tests {
             },
             r => panic!("unexpected error: {:?}", r),
         }
+    }
+
+    #[test]
+    fn parameter_list_with_unterminated_quote_returns_error() {
+        use super::ParseErrorReason;
+
+        let mut parser = Parser::new("X-L=one,\"two");
+        let err = parser.consume_param().unwrap_err();
+        let ParseErrorReason::UnexpectedEol(expected) = err else {
+            panic!("unexpected error: {err:?}");
+        };
+        assert_eq!(expected, '"');
+        assert_eq!(&parser.input[parser.pos..], "=one,\"two");
+    }
+
+    #[test]
+    fn test_rfc6868_decoding() {
+        let cases = [
+            ("", "", ""),
+            ("plain", "plain", "plain"),
+            ("Ops Team", "Ops Team", "Ops Team"),
+            ("\t", "\t", "\t"),
+            ("Ops: Team", "Ops: Team", "\"Ops: Team\""),
+            ("Ops; Team", "Ops; Team", "\"Ops; Team\""),
+            ("Ops, Team", "Ops, Team", "\"Ops, Team\""),
+            ("^", "^^", "^^"),
+            ("\n", "^n", "^n"),
+            ("\"", "^'", "^'"),
+            ("^^", "^^^^", "^^^^"),
+            ("^n", "^^n", "^^n"),
+            ("^'", "^^'", "^^'"),
+            ("^x", "^^x", "^^x"),
+            ("tail^", "tail^^", "tail^^"),
+            ("x\n\"^y", "x^n^'^^y", "x^n^'^^y"),
+            ("é\n東京", "é^n東京", "é^n東京"),
+            (r"ops\team", r"ops\team", r"ops\team"),
+            (
+                "Ops: \"Team\", West",
+                "Ops: ^'Team^', West",
+                "\"Ops: ^'Team^', West\"",
+            ),
+        ];
+
+        for (decoded, encoded, serialized) in cases {
+            assert_eq!(
+                Parser::decode_caret_escaping(encoded.to_owned()),
+                decoded,
+                "decoding {encoded:?}",
+            );
+
+            let mut parser = Parser::new(serialized);
+            assert_eq!(
+                decoded,
+                parser.consume_param_value().unwrap(),
+                "parsing {serialized:?}",
+            );
+            assert!(parser.eof(), "unconsumed input for {serialized:?}");
+        }
+
+        let decode_cases = [
+            ("^x", "^x"),
+            ("^N", "^N"),
+            ("^", "^"),
+            ("tail^", "tail^"),
+            ("^é", "^é"),
+            ("^^n", "^n"),
+            ("^^'", "^'"),
+            ("^^^n", "^\n"),
+            ("^^^^n", "^^n"),
+        ];
+
+        for (encoded, decoded) in decode_cases {
+            assert_eq!(
+                decoded,
+                Parser::decode_caret_escaping(encoded.to_owned()),
+                "decoding {encoded:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn parameter_lists_decode_each_value() {
+        let mut parser = Parser::new("X-L=^^n,\"Ops: ^'Team^'\",^n");
+        let (name, values) = parser.consume_param().unwrap();
+        assert_eq!(name, "X-L");
+        assert_eq!(values, ["^n", "Ops: \"Team\"", "\n"]);
+        assert!(parser.eof());
     }
 }

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::component::parse_component;
 use crate::component::Component;
 use crate::error::*;
+use crate::param::Parameters;
 use crate::property::Property;
 
 #[cfg(feature = "timeconversions")]
@@ -342,7 +343,7 @@ macro_rules! make_setter_function_for {
         #[doc = "# Notice"]
         #[doc = ""]
         #[doc = "Internally, the property is overridden. Old values are dropped silently."]
-        pub fn $fnname(&mut self, value: $type, params: Option<BTreeMap<String, String>>) {
+        pub fn $fnname(&mut self, value: $type, params: Option<Parameters>) {
             let property = Property {
                 name: String::from($name),
                 params: params.unwrap_or_else(BTreeMap::new),
@@ -362,7 +363,7 @@ macro_rules! make_function_for {
         #[doc = "# Notice"]
         #[doc = ""]
         #[doc = "Internally, the property is added, not overridden."]
-        pub fn $fnname(mut self, value: $type, params: Option<BTreeMap<String, String>>) -> Self {
+        pub fn $fnname(mut self, value: $type, params: Option<Parameters>) -> Self {
             let property = Property {
                 name: String::from($name),
                 params: params.unwrap_or_else(BTreeMap::new),
