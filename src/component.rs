@@ -113,11 +113,23 @@ pub fn write_component(c: &Component) -> String {
                     buf.push('.');
                 };
                 buf.push_str(prop_name);
-                for (param_key, param_value) in &prop.params {
+                for (param_key, param_values) in &prop.params {
                     buf.push(';');
                     buf.push_str(param_key);
                     buf.push('=');
-                    buf.push_str(param_value);
+                    for (index, param_value) in param_values.iter().enumerate() {
+                        if index != 0 {
+                            buf.push(',');
+                        }
+                        let needs_quotes = param_value.bytes().any(|b| b",;:".contains(&b));
+                        if needs_quotes {
+                            buf.push('"');
+                        }
+                        buf.push_str(param_value);
+                        if needs_quotes {
+                            buf.push('"');
+                        }
+                    }
                 }
                 buf.push(':');
                 buf.push_str(&fold_line(&prop.raw_value));

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use crate::param::Parameters;
 
 #[derive(Clone, Debug)]
 pub struct Property {
@@ -6,7 +6,7 @@ pub struct Property {
     pub name: String,
 
     /// Parameters.
-    pub params: BTreeMap<String, String>,
+    pub params: Parameters,
 
     /// Value as unparsed string.
     pub raw_value: String,
@@ -25,7 +25,7 @@ impl Property {
     {
         Property {
             name: name.into(),
-            params: BTreeMap::new(),
+            params: Parameters::new(),
             raw_value: escape_chars(value.as_ref()),
             prop_group: None,
         }
